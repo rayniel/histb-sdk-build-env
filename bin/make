@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+directory=
+skip_prepare=false
+next_is_directory=false
+args=("$@")
+
+for arg in "${args[@]}"; do
+    if $next_is_directory; then
+        directory=$arg
+        next_is_directory=false
+    elif [[ "$arg" == "-C" || "$arg" == "--directory" ]]; then
+        next_is_directory=true
+    elif [[ "$arg" == "-C"* ]]; then
+        directory=${arg#-C}
+    elif [[ "$arg" == "--directory="* ]]; then
+        directory=${arg#--directory=}
+    elif [[ "$arg" == "prepare" ]]; then
+        skip_prepare=true
+    fi
+done
+
+if [[ -z "$directory" ]]; then
+    directory=$PWD
+elif [[ "$directory" != /* ]]; then
+    directory="$PWD/$directory"
+fi
+directory=$(cd "$directory" 2>/dev/null && pwd -P || true)
+
+if [[ "$directory" == "/sdk/source/kernel" ]] && ! $skip_prepare; then
+    exec /usr/bin/make -o prepare "${args[@]}"
+fi
+
+exec /usr/bin/make "${args[@]}"

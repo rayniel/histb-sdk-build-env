@@ -178,9 +178,10 @@ JOBS=2 ./histb-sdk-build-env/run.sh --build
 make build
 ```
 
-当目标输出目录已经存在内核 `.config` 时，`--build` 和默认命令会自动跳过
-SDK 会重置配置的 `prepare` 目标，保留上一次 `menuconfig` 的结果；首次构建
-没有 `.config` 时仍会正常执行 `prepare`。
+当内核源码已经解压时，`--build` 和默认命令会自动跳过 SDK 会重置配置和覆盖
+源码的内核 `prepare` 目标；如果 `.config` 缺失，它们只重新加载 defconfig，不会
+重新复制 patch tree。只有首次构建、源码目录完全不存在时才执行 SDK 原始的
+`prepare`。
 
 根据宿主机负载调整并行任务数：
 
@@ -209,8 +210,9 @@ JOBS=4 ./histb-sdk-build-env/run.sh --build
 ```
 
 原 SDK 的 `menuconfig` 依赖 `prepare`，每次都会重新执行板级 defconfig 并清空
-输出目录中已有的 `.config`。封装命令只在 `.config` 尚不存在时执行一次
-`prepare`，之后进入菜单时自动添加 GNU make 的 `-o prepare`，不会覆盖已有配置。
+输出目录中已有的 `.config`。封装命令只在源码目录完全不存在时执行一次
+`prepare`；已有源码但缺少 `.config` 时只加载 defconfig，不会覆盖源码。之后
+进入菜单时由 `bin/make` 自动跳过内核 `prepare`。
 
 配置完成后，使用下列命令编译，它们也会保留 `.config`：
 
@@ -226,8 +228,64 @@ JOBS=4 ./histb-sdk-build-env/run.sh --build
 ./histb-sdk-build-env/run.sh make -C source/kernel all
 ```
 
-如果确实要恢复板级默认配置，删除对应输出目录的内核 `.config` 后重新运行
-`--kernel-menuconfig`。首次运行时会自动重建默认配置。
+如果确实要恢复板级默认配置，使用下面的命令。它只重建 `.config`，不会重新复制
+patch tree：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-resetconfig
+```
+
+## 避免 patch 目录覆盖内核源码修改
+
+原 SDK 的 `prepare` 并非只生成配置，它还会执行：
+
+```text
+cp -rfp source/kernel/linux-4.4.y.patch/* source/kernel/linux-4.4.y/
+```
+
+当前补丁树包含约 2010 个文件。只要运行原始 `prepare`，其中的驱动、Kconfig、
+Makefile、defconfig 和板级代码都会覆盖工作源码树中的同名文件。
+
+仓库封装的 `--kernel-menuconfig`、`--kernel-build` 和 `--build` 只在源码目录
+完全不存在时执行一次 `prepare`。若只是 `.config` 缺失，则直接加载当前源码树
+内的 defconfig，不会复制 `linux-*.patch`。源码树存在后，`bin/make` 包装器只对
+`source/kernel` 子目录加入 `-o prepare`，不会跳过 boot、sample 等组件自己的
+`prepare` 目标。
+
+检查工作内核树是否存在与 patch tree 不同、会被下次 `prepare` 覆盖的文件：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-check-patch
+```
+
+命令返回非零时会列出相对路径。检查通过后，`--kernel-build` 不会触碰这些
+源码文件。
+
+不要执行下面的命令来刷新补丁，因为它会覆盖本地源码修改：
+
+```bash
+make -C source/kernel prepare
+```
+
+若只是菜单配置出现问题，应删除/恢复 `.config`，不要重做整个 patch overlay。
+
+## 备份和恢复内核配置
+
+保存当前输出目录的 `.config`：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-saveconfig build-env/hi3798mv100.config
+```
+
+清理输出目录或切换配置后恢复：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-restoreconfig \
+  build-env/hi3798mv100.config
+```
+
+保存路径相对于 SDK 根目录。建议把稳定配置放入独立的配置仓库；不要在本公开
+仓库中保存包含未授权内部路径、签名或产品信息的配置。
 
 ## 进入容器
 
@@ -332,6 +390,8 @@ podman build --no-cache -t histb-sdk:trusty .
 
 ```text
 .
+├── bin/
+│   └── make             # 只保护 source/kernel 的 prepare 目标
 ├── Dockerfile           # Ubuntu 14.04 旧版宿主构建环境
 ├── entrypoint.sh        # 容器入口，检查并加载 SDK env.sh
 ├── run.sh               # Podman/Docker 启动与构建入口
