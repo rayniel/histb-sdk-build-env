@@ -169,7 +169,7 @@ cp configs/hi3798mv100/<board>_cfg.mak cfg.mak
 ### 3. 完整编译
 
 ```bash
-JOBS=2 ./histb-sdk-build-env/run.sh
+JOBS=2 ./histb-sdk-build-env/run.sh --build
 ```
 
 如果不传入命令，`run.sh` 默认执行：
@@ -178,16 +178,20 @@ JOBS=2 ./histb-sdk-build-env/run.sh
 make build
 ```
 
+当目标输出目录已经存在内核 `.config` 时，`--build` 和默认命令会自动跳过
+SDK 会重置配置的 `prepare` 目标，保留上一次 `menuconfig` 的结果；首次构建
+没有 `.config` 时仍会正常执行 `prepare`。
+
 根据宿主机负载调整并行任务数：
 
 ```bash
-JOBS=4 ./histb-sdk-build-env/run.sh
+JOBS=4 ./histb-sdk-build-env/run.sh --build
 ```
 
 ## 只编译内核
 
 ```bash
-./histb-sdk-build-env/run.sh make -C source/kernel all -j 2
+./histb-sdk-build-env/run.sh --kernel-build -j 2
 ```
 
 常见的内核清理：
@@ -195,6 +199,35 @@ JOBS=4 ./histb-sdk-build-env/run.sh
 ```bash
 ./histb-sdk-build-env/run.sh make -C source/kernel clean
 ```
+
+## 配置内核并保留选择
+
+使用仓库封装的菜单配置：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-menuconfig
+```
+
+原 SDK 的 `menuconfig` 依赖 `prepare`，每次都会重新执行板级 defconfig 并清空
+输出目录中已有的 `.config`。封装命令只在 `.config` 尚不存在时执行一次
+`prepare`，之后进入菜单时自动添加 GNU make 的 `-o prepare`，不会覆盖已有配置。
+
+配置完成后，使用下列命令编译，它们也会保留 `.config`：
+
+```bash
+./histb-sdk-build-env/run.sh --kernel-build -j 2
+./histb-sdk-build-env/run.sh --build -j 2
+```
+
+不要在已配置完成后改用下面的原始命令，否则 SDK 仍会再次执行 `prepare`：
+
+```bash
+./histb-sdk-build-env/run.sh make -C source/kernel menuconfig
+./histb-sdk-build-env/run.sh make -C source/kernel all
+```
+
+如果确实要恢复板级默认配置，删除对应输出目录的内核 `.config` 后重新运行
+`--kernel-menuconfig`。首次运行时会自动重建默认配置。
 
 ## 进入容器
 
